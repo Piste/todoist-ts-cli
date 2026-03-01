@@ -7,8 +7,22 @@ export type TaskOrderable = Pick<
 >;
 
 export type TaskOrderingApi = {
-  getTasks: (args: GetTasksArgs) => Promise<{ results: TaskOrderable[] }>;
+  getTasks: (args: GetTasksArgs) => Promise<{ results: TaskOrderable[]; nextCursor: string | null }>;
 };
+
+async function getAllTasksForScope(
+  api: TaskOrderingApi,
+  args: GetTasksArgs
+): Promise<TaskOrderable[]> {
+  const tasks: TaskOrderable[] = [];
+  let cursor: string | null = null;
+  do {
+    const response = await api.getTasks({ ...args, ...(cursor ? { cursor } : {}) });
+    tasks.push(...response.results);
+    cursor = response.nextCursor;
+  } while (cursor);
+  return tasks;
+}
 
 function getOrderingArgs(task: TaskOrderable): GetTasksArgs {
   if (task.parentId) {
@@ -52,8 +66,7 @@ export async function moveTaskToPosition(
   fetchImpl: typeof fetch = fetch
 ): Promise<void> {
   const args = getOrderingArgs(task);
-  const response = await api.getTasks(args);
-  const scopedTasks = response.results.filter((candidate) =>
+  const scopedTasks = (await getAllTasksForScope(api, args)).filter((candidate) =>
     inSameScope(task, candidate)
   );
   const remaining = scopedTasks.filter((candidate) => candidate.id !== task.id);

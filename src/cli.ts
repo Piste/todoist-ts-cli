@@ -22,6 +22,13 @@ import { parseDeadlineDate, parseDeadlineUpdate } from "./deadline.js";
 import { applyLabelDelta, parseLabelsCsv } from "./labels.js";
 import { resolveMoveTarget } from "./move-target.js";
 import { moveTaskToPosition, moveTaskToTop } from "./task-ordering.js";
+import {
+  getAllProjects,
+  getAllSections,
+  getAllTasks,
+  getAllTasksByFilter,
+  getAllLabels,
+} from "./pagination.js";
 
 const require = createRequire(import.meta.url);
 const { version: VERSION } = require("../package.json") as { version: string };
@@ -127,8 +134,7 @@ program
   .action(async (options: { json?: boolean }) => {
     const api = getClient();
     try {
-      const response = await api.getTasksByFilter({ query: "today | overdue" });
-      const tasks = response.results;
+      const tasks = await getAllTasksByFilter(api, "today | overdue");
 
       if (options.json) {
         console.log(JSON.stringify(tasks, null, 2));
@@ -175,27 +181,21 @@ program
         let tasks;
 
         if (options.filter) {
-          const response = await api.getTasksByFilter({ query: options.filter });
-          tasks = response.results;
+          tasks = await getAllTasksByFilter(api, options.filter);
         } else if (options.project) {
-          const projectsResponse = await api.getProjects();
-          const project = projectsResponse.results.find((p) =>
+          const projects = await getAllProjects(api);
+          const project = projects.find((p) =>
             p.name.toLowerCase().includes(options.project!.toLowerCase())
           );
           if (!project) {
             printError(`Project not found: ${options.project}`);
             process.exit(ExitCode.Failure);
           }
-          const response = await api.getTasks({ projectId: project.id });
-          tasks = response.results;
+          tasks = await getAllTasks(api, { projectId: project.id });
         } else if (options.all) {
-          const response = await api.getTasks();
-          tasks = response.results;
+          tasks = await getAllTasks(api);
         } else {
-          const response = await api.getTasksByFilter({
-            query: "today | overdue",
-          });
-          tasks = response.results;
+          tasks = await getAllTasksByFilter(api, "today | overdue");
         }
 
         if (options.json) {
@@ -273,8 +273,8 @@ program
       if (assigneeId !== undefined) args.assigneeId = assigneeId;
 
       if (options.project) {
-        const projectsResponse = await api.getProjects();
-        const project = projectsResponse.results.find((p) =>
+        const projects = await getAllProjects(api);
+        const project = projects.find((p) =>
           p.name.toLowerCase().includes(options.project.toLowerCase())
         );
         if (!project) {
@@ -459,8 +459,10 @@ program
   .action(async (taskId: string, options) => {
     const api = getClient();
     try {
-      const projectsResponse = await api.getProjects();
-      const sectionsResponse = await api.getSections();
+      const [projects, sections] = await Promise.all([
+        getAllProjects(api),
+        getAllSections(api),
+      ]);
 
       const result = resolveMoveTarget(
         {
@@ -468,8 +470,8 @@ program
           sectionName: options.section,
           parentId: options.parent,
         },
-        projectsResponse.results.map((p) => ({ id: p.id, name: p.name })),
-        sectionsResponse.results.map((s) => ({
+        projects.map((p) => ({ id: p.id, name: p.name })),
+        sections.map((s) => ({
           id: s.id,
           name: s.name,
           projectId: s.projectId,
@@ -518,10 +520,7 @@ program
   .action(async (query: string[], options: { json?: boolean }) => {
     const api = getClient();
     try {
-      const response = await api.getTasksByFilter({
-        query: `search: ${query.join(" ")}`,
-      });
-      const tasks = response.results;
+      const tasks = await getAllTasksByFilter(api, `search: ${query.join(" ")}`);
 
       if (options.json) {
         console.log(JSON.stringify(tasks, null, 2));
@@ -556,8 +555,7 @@ program
   .action(async (options: { json?: boolean }) => {
     const api = getClient();
     try {
-      const response = await api.getProjects();
-      const projects = response.results;
+      const projects = await getAllProjects(api);
 
       if (options.json) {
         console.log(JSON.stringify(projects, null, 2));
@@ -651,8 +649,8 @@ program
       const args: Parameters<typeof api.getSections>[0] = {};
 
       if (options.project) {
-        const projectsResponse = await api.getProjects();
-        const project = projectsResponse.results.find((p) =>
+        const projects = await getAllProjects(api);
+        const project = projects.find((p) =>
           p.name.toLowerCase().includes(options.project!.toLowerCase())
         );
         if (!project) {
@@ -662,8 +660,7 @@ program
         args.projectId = project.id;
       }
 
-      const response = await api.getSections(args);
-      const sections = response.results;
+      const sections = await getAllSections(api, args);
 
       if (options.json) {
         console.log(JSON.stringify(sections, null, 2));
@@ -693,8 +690,8 @@ program
     async (name: string, options: { project: string; json?: boolean }) => {
       const api = getClient();
       try {
-        const projectsResponse = await api.getProjects();
-        const project = projectsResponse.results.find((p) =>
+        const projects = await getAllProjects(api);
+        const project = projects.find((p) =>
           p.name.toLowerCase().includes(options.project.toLowerCase())
         );
         if (!project) {
@@ -729,8 +726,7 @@ program
   .action(async (options: { json?: boolean }) => {
     const api = getClient();
     try {
-      const response = await api.getLabels();
-      const labels = response.results;
+      const labels = await getAllLabels(api);
 
       if (options.json) {
         console.log(JSON.stringify(labels, null, 2));
